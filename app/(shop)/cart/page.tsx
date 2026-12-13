@@ -9,7 +9,7 @@ import type { z } from "zod";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/contexts/cartcontext";
-import { ShoppingBag, ArrowRight, Type } from "lucide-react";
+import { ShoppingBag, ArrowRight } from "lucide-react";
 
  export default function CartPage() {
   const {
@@ -63,6 +63,10 @@ const {
         shipping,
       }),
       });
+      if (response.status === 401) {
+        router.push("/login?returnTo=%2Fcart");
+        return;
+      }
       const result = await response.json();
       if (!response.ok) {
         setMessage(result.error || "Checkout failed");
@@ -137,6 +141,7 @@ const {
                 <div className="flex items-center gap-3 mt-3">
                   <button
                     onClick={() => decreaseQuantity(item.id)}
+                    aria-label={`Decrease quantity of ${item.title}`}
                     className="h-10 w-10 rounded border"
                   >
                     -
@@ -146,6 +151,7 @@ const {
 
                   <button
                     onClick={() => increaseQuantity(item.id)}
+                    aria-label={`Increase quantity of ${item.title}`}
                     className="h-10 w-10 rounded border"
                   >
                     +

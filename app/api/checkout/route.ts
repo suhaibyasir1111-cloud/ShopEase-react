@@ -1,63 +1,52 @@
 import { NextResponse } from "next/server";
-import {checkoutSchema} from "@/app/lib/schemas/checkout";
-import { checkout,CheckoutError } from "@/app/lib/checkout";
-import { cookies } from "next/headers";
-import jwt from "jsonwebtoken";
+import { checkoutSchema } from "@/app/lib/schemas/checkout";
+import { checkout, CheckoutError } from "@/app/lib/checkout";
+import auth from "@/app/lib/auth";
 
-export async function POST(request: Request){
- try{
-     const body = await request.json();
-     const cookieStore = await cookies();
-     const token= cookieStore.get("token")?.value;
-     const secret = process.env.JWT_SECRET;
-     if(!secret){
-        throw new Error("JWT secret not found in environment variables");
-     }
-      if (!token) {
+export async function POST(request: Request) {
+  try {
+    const user = await auth();
+    if (!user) {
+      return NextResponse.json(
+        { error: "Authentication required" },
+        { status: 401 }
+      );
+    }
 
-          return NextResponse.json({
-                error: " unauthorizeded, token not found"
-          }, { status: 401 });
-      }
-     let decode :jwt.JwtPayload;
-     try{
-        const result = jwt.verify(token, secret);
-        if(typeof result === "string" || typeof result.userId !== "number"){
-            return NextResponse.json({
-             error:"invalid token payload"
-        },{status:401});
-     }
+    let body: unknown;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json(
+        { error: "Invalid checkout data" },
+        { status: 400 }
+      );
+    }
 
-        decode = result;
-        }catch{
-            return NextResponse.json({
-                error:"invalid token"
-            },{status:401});
-        }
-        const userId = decode.userId;
+    const result = checkoutSchema.safeParse(body);
+    if (!result.success) {
+      return NextResponse.json(
+        { error: "Invalid checkout data" },
+        { status: 400 }
+      );
+    }
 
-     const result = checkoutSchema.safeParse(body);
-     if (!result.success) {
-        return NextResponse.json({ error:"invalid checkout data", details: result.error.issues }, { status: 400 }); }
+    const { items, shipping } = result.data;
+    const order = await checkout(user.id, items, shipping);
 
-     const { items,shipping}=result.data;
-     const order = await checkout(userId, items,shipping);
-   
-     return NextResponse.json({message:"checkout successful", order  },{status:201});
-    } catch (error){
-  console.error("checkout error:", error);
-
-  if (error instanceof CheckoutError) {
     return NextResponse.json(
-      { error: error.message },
-      { status: 409 }
+      { message: "Checkout successful", order },
+      { status: 201 }
+    );
+  } catch (error) {
+    if (error instanceof CheckoutError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
+
+    console.error("Checkout failed");
+    return NextResponse.json(
+      { error: "Internal server error" },
+      { status: 500 }
     );
   }
-
-  return NextResponse.json(
-    { error: "Internal server error" },
-    { status: 500 }
-  );
- }
-       
 }
