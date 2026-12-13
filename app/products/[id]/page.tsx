@@ -21,16 +21,18 @@ export default async function ProductDetail({params}:{
     }
 
   return (
-     <main className="min-h-screen flex items-center justify-between bg-gray-100 p-8">
-     <section>
-      <img
-        src={product.image}
-        alt={product.title}
-        className="w-96 h-96 object-cover rounded-lg shadow-md"
-      />
+     <main className="min-h-screen w-full min-w-0 max-w-6xl mx-auto flex flex-col justify-center gap-8 bg-gray-100 p-4 sm:p-6 md:flex-row md:items-center md:p-8">
+     <section className="w-full min-w-0 md:flex-1">
+      <div className="aspect-square w-full max-w-96 md:mx-0">
+        <img
+          src={product.image}
+          alt={product.title}
+          className="h-full w-full object-contain rounded-lg shadow-md"
+        />
+      </div>
      </section>
-     <section>
-       <h1 className="text-5xl font-bold">
+     <section className="w-full min-w-0 md:flex-1">
+       <h1 className="text-3xl font-bold break-words sm:text-4xl md:text-5xl">
          {product.title}
        </h1>
        <p className="text-2xl font-semibold text-gray-600 mt-4">

@@ -13,7 +13,8 @@ export type cartitem = Product & {
 export default function ProductCard({product}: { product: Product}) {
 
 const imageSrc =
-  product.image?.startsWith("https://fakestoreapi.com/")
+  product.image?.startsWith("https://fakestoreapi.com/") ||
+  product.image?.startsWith("https://ik.imagekit.io/")
     ? product.image
     : "/placeholder.svg";
   return (
@@ -24,7 +25,7 @@ const imageSrc =
         alt={product.title}
         width={200}
         height={200}
-        className="mx-auto h-48 object-contain"
+        className="mx-auto h-48 w-auto max-w-full object-contain"
       />
 
       <h2 className="font-bold mt-4 line-clamp-2">

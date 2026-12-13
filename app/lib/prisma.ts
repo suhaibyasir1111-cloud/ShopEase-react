@@ -5,15 +5,28 @@ const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
 };
 
+const isVercel = process.env.VERCEL === "1";
+const databaseUrl = isVercel
+  ? process.env.DATABASE_URL
+  : process.env.LOCAL_DATABASE_URL;
+
+if (!databaseUrl) {
+  throw new Error(
+    isVercel
+      ? "DATABASE_URL is required on Vercel."
+      : "LOCAL_DATABASE_URL is required outside Vercel."
+  );
+}
+
 const prisma =
   globalForPrisma.prisma ??
   new PrismaClient({
     adapter: new PrismaPg({
-      connectionString: process.env.DATABASE_URL,
+      connectionString: databaseUrl,
     }),
   });
 
-if (process.env.NODE_ENV !== "production") {
+if (!isVercel) {
   globalForPrisma.prisma = prisma;
 }
 

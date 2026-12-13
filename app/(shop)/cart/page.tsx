@@ -16,7 +16,6 @@ import { ShoppingBag, ArrowRight, Type } from "lucide-react";
     cart,
     removeFromCart,
     increaseQuantity,
-
     decreaseQuantity,
     clearCart,
   } = useCart();
@@ -45,15 +44,11 @@ const {
     (sum, item) => sum + item.price * item.quantity,
     0
   );
-
-
   const handleCheckout = async (shipping:ShippingFormValues) => {
     if (cart.length === 0)
        return;
     setLoading(true);
     setMessage("");
-
-
     try {
       const response = await fetch("/api/checkout", {
         method: "POST",
@@ -68,9 +63,7 @@ const {
         shipping,
       }),
       });
-
       const result = await response.json();
-
       if (!response.ok) {
         setMessage(result.error || "Checkout failed");
         return;
@@ -85,15 +78,14 @@ const {
       setLoading(false);
     }
   }
-
    return (
-    <main className="max-w-6xl mx-auto bg-gray-100 p-8 min-h-screen">
-      <h1 className="text-4xl font-bold mb-8">
+    <main className="w-full min-w-0 max-w-6xl mx-auto bg-gray-100 p-4 min-h-screen sm:p-6 md:p-8">
+      <h1 className="text-3xl font-bold mb-8 sm:text-4xl">
         Shopping Cart
       </h1>
 
       {cart.length === 0 ? (
-        <div className=" flex item-center justify-center bg-white rounded-lg p-8 text-center">
+        <div className="flex flex-col items-center justify-center bg-white rounded-lg p-6 text-center sm:p-8">
               <div className="mx-auto w-20 h-20 rounded-full bg-blue-50 flex items-center justify-center mb-6">
                  <ShoppingBag size={38} className="text-blue-600" />
              </div>
@@ -102,12 +94,12 @@ const {
                 Your cart is empty
               </h2>
               <p className="text-gray-500 mt-3">
-               Looks like you haven't added anything to your cart yet.
+               Looks like you haven&apos;t added anything to your cart yet.
                Explore our products and find something you love.
               </p>
               <Link
                 href="/productss"
-                className="inline-block mt-5 bg-blue-600 text-white px-6 py-3 rounded-lg"
+                className="inline-flex items-center gap-2 mt-5 bg-blue-600 text-white px-6 py-3 rounded-lg"
               >
                 Continue Shopping
                 <ArrowRight size={18}/>
@@ -120,16 +112,16 @@ const {
           {cart.map((item) => (
             <div
               key={item.id}
-              className="border rounded-lg p-4 mb-4 flex flex-col gap-6 bg-white"
+              className="border rounded-lg p-4 mb-4 flex flex-col gap-6 bg-white sm:flex-row sm:items-center"
             >
               <img
                 src={item.image}
                 alt={item.title}
-                className="w-24 h-24 object-contain"
+                className="w-24 h-24 shrink-0 object-contain"
               />
 
-              <div>
-                <h2 className="font-bold">
+              <div className="min-w-0 flex-1">
+                <h2 className="font-bold break-words">
                   {item.title}
                 </h2>
 
@@ -145,7 +137,7 @@ const {
                 <div className="flex items-center gap-3 mt-3">
                   <button
                     onClick={() => decreaseQuantity(item.id)}
-                    className="border px-3 py-1 rounded"
+                    className="h-10 w-10 rounded border"
                   >
                     -
                   </button>
@@ -154,7 +146,7 @@ const {
 
                   <button
                     onClick={() => increaseQuantity(item.id)}
-                    className="border px-3 py-1 rounded"
+                    className="h-10 w-10 rounded border"
                   >
                     +
                   </button>
@@ -164,7 +156,7 @@ const {
           ))}
      <form
   onSubmit={handleSubmit(handleCheckout)}
-  className="bg-white rounded-lg p-6 mt-6 space-y-4"
+  className="w-full min-w-0 bg-white rounded-lg p-4 mt-6 space-y-4 sm:p-6"
 >
   <h2 className="text-2xl font-bold">
     Shipping Information
@@ -285,7 +277,6 @@ const {
     )}
   </div>
 </form>
-
             {message && (
               <p className="mt-3 text-red-600">
                 {message}

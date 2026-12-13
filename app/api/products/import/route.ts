@@ -3,6 +3,9 @@ import prisma from "@/app/lib/prisma";
 import { fakeStoreProductSchema } from "@/app/lib/schemas/product";
 import z from "zod";
 import auth from "@/app/lib/auth";
+import {
+  withProductImageReferenceLock,
+} from "@/app/lib/imagekit";
 
 export async function POST() {
   const user = await auth();
@@ -62,27 +65,42 @@ if (user.role !== "ADMIN") {
   try {
     const savedProducts = [];
     for (const product of result.data) {
-      const savedProduct = await prisma.product.upsert({
-        where: {
-          externalId: product.id,
-        },
-        update: {
-          title: product.title,
-          description: product.description,
-          price: product.price,
-          category: product.category,
-          image: product.image,
-        },
-        create: {
-          externalId: product.id,
-          title: product.title,
-          description: product.description,
-          price: product.price,
-          category: product.category,
-          image: product.image,
-          stock: 100,
-        },
-      });
+      const savedProduct = await withProductImageReferenceLock(
+        async (cleanupImage) => {
+          const previousProduct = await prisma.product.findUnique({
+            where: { externalId: product.id },
+            select: { image: true },
+          });
+          const savedProduct = await prisma.product.upsert({
+            where: {
+              externalId: product.id,
+            },
+            update: {
+              title: product.title,
+              description: product.description,
+              price: product.price,
+              category: product.category,
+              image: product.image,
+            },
+            create: {
+              externalId: product.id,
+              title: product.title,
+              description: product.description,
+              price: product.price,
+              category: product.category,
+              image: product.image,
+              stock: 100,
+            },
+          });
+          if (
+            previousProduct &&
+            previousProduct.image !== savedProduct.image
+          ) {
+            await cleanupImage(previousProduct.image);
+          }
+          return savedProduct;
+        }
+      );
       savedProducts.push(savedProduct);
     }
 

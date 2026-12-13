@@ -3,8 +3,9 @@ import { useState } from "react"
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {Pencil,Trash2,Plus, Search,} from "lucide-react";
+import type { Product } from "@/app/generated/prisma/client";
 
-export default function ProductsTable({ productss }: { productss: any[] }) {
+export default function ProductsTable({ productss }: { productss: Product[] }) {
   const [search, setSearch] = useState("");
   const [category, setCategory]= useState("All");
   const router = useRouter();
@@ -21,7 +22,7 @@ const [selectedId, setSelectedId] = useState<number | null>(null);
   "All",
   ...new Set(productss.map((product) => product.category))
 ];
-const onDelete =  async (id:any)=>{
+const onDelete =  async (id: number)=>{
 
   try{
   const response = await fetch(`/api/products/${id}`,{
@@ -64,7 +65,6 @@ const onImport = async () => {
   router.refresh();
 };
   return (
-    
      <div >
       <div className="flex justify-between items-center mb-4">
       <h1 className="text-3xl font-bold">

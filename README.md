@@ -85,22 +85,59 @@ npm install
 
 ### 4. Configure Environment Variables
 
-Create a `.env` file in the project root and configure the required database and authentication variables.
+Create a `.env` file in the project root for local development. Use a Neon
+development branch for `LOCAL_DATABASE_URL`; do not put the production
+connection string in your local environment.
 
 ```env
-DATABASE_URL="your_postgresql_connection_url"
-SHADOW_DATABASE_URL="your_shadow_database_url"
+LOCAL_DATABASE_URL="your_neon_development_branch_connection_url"
 JWT_SECRET="your_secure_secret"
 ```
 
-Use your own database credentials and a strong secret. Never commit your `.env` file.
+The app and Prisma CLI use `LOCAL_DATABASE_URL` outside Vercel, including local
+production builds. On Vercel, they use `DATABASE_URL`; configure that variable
+in Vercel's environment settings for the intended deployment environment.
+Never commit `.env` or share connection strings. Use a separate Neon development
+branch so local imports and testing cannot change the live production database.
+
+### Product image uploads
+
+Configure these server-side environment variables to enable admin image uploads:
+
+```env
+IMAGEKIT_PUBLIC_KEY="your_imagekit_public_key"
+IMAGEKIT_PRIVATE_KEY="your_imagekit_private_key"
+IMAGEKIT_URL_ENDPOINT="https://ik.imagekit.io/your_imagekit_id"
+IMAGE_CLEANUP_SECRET="a_long_random_secret_for_cleanup_tokens"
+UPSTASH_REDIS_REST_URL="https://your-upstash-redis-rest-endpoint"
+UPSTASH_REDIS_REST_TOKEN="your-upstash-redis-rest-token"
+```
+
+The ImageKit URL endpoint must use HTTPS in production. HTTP is accepted only for
+loopback hosts in development. The upload endpoint uses Upstash Redis REST for
+a persistent limit of 10 image uploads per admin account per hour. Uploads fail
+closed with HTTP 503 when the rate-limit service is missing or unavailable.
+Provision an ImageKit account and an Upstash Redis database and REST token before
+enabling uploads. Do not expose these values to browser code or commit them to
+the repository.
 
 ### 5. Run Database Migrations
+
+Local Prisma CLI commands use `LOCAL_DATABASE_URL`. Run local migrations only
+against your development database:
 
 ```bash
 npx prisma migrate deploy
 npx prisma generate
 ```
+
+Production migrations must run as a deliberate release operation in a trusted
+deployment or CI environment configured with `VERCEL=1` and the production
+`DATABASE_URL` supplied through the platform's secret environment settings.
+Review the pending migrations and confirm the target environment before running
+`npx prisma migrate deploy` there. Do not copy production credentials into a
+local `.env` file or run production migrations from a local development shell.
+After migrations complete successfully, proceed with the application deployment.
 
 ### 6. Start Development Server
 

@@ -2,6 +2,7 @@ import prisma from "@/app/lib/prisma";
 import { NextResponse } from "next/server";
 import auth from "@/app/lib/auth";
 import { createProductSchema } from "@/app/lib/schemas/product";
+import { withProductImageReferenceLock } from "@/app/lib/imagekit";
 
 export async function GET() {
   try {
@@ -37,9 +38,9 @@ export async function POST(request:Request) {
         { status: 400 }
       );
     }
-    const product = await prisma.product.create({
-      data: result.data,
-    });
+    const product = await withProductImageReferenceLock(() =>
+      prisma.product.create({ data: result.data })
+    );
 
     return NextResponse.json(
       {

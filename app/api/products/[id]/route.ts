@@ -2,6 +2,9 @@ import prisma from "@/app/lib/prisma";
 import { productSchema } from "@/app/lib/schemas/product";
 import { revalidatePath } from "next/cache";
 import auth from "@/app/lib/auth";
+import {
+  withProductImageReferenceLock,
+} from "@/app/lib/imagekit";
 
 import { NextResponse } from "next/server";
 export async function PATCH(request:Request,{params}:{params: Promise<{id:string}>}) {
@@ -29,18 +32,33 @@ export async function PATCH(request:Request,{params}:{params: Promise<{id:string
     if (!result.success) {
         return Response.json({error: result.error.issues}, {status: 400});
     }
-    const product =await prisma.product.update({
-      
-        where:{
-            id:productId
-        },
-        data: result.data
-        /*{
-            stock:body.stock
-        }*/
-    })
+    const updatedProduct = await withProductImageReferenceLock(
+      async (cleanupImage) => {
+        const previousProduct = await prisma.product.findUnique({
+          where: { id: productId },
+          select: { image: true },
+        });
+        if (!previousProduct) {
+          return null;
+        }
+
+        const product = await prisma.product.update({
+          where: { id: productId },
+          data: result.data,
+        });
+        if (previousProduct.image !== product.image) {
+          await cleanupImage(previousProduct.image);
+        }
+        return product;
+      }
+    );
+
+    if (!updatedProduct) {
+      return NextResponse.json({ message: "Product not found" }, { status: 404 });
+    }
+
     revalidatePath("/products");
-    return Response.json({product})
+    return Response.json({ product: updatedProduct });
 }
 export async function DELETE(request:Request,{ params }: { params: Promise<{ id: string }> }
 ) {
@@ -78,18 +96,38 @@ if (user.role !== "ADMIN") {
       //);
     //}
     try{
-  const product = await prisma.product.delete({
-    where: {
-      id: productid
+    const deletedProduct = await withProductImageReferenceLock(
+      async (cleanupImage) => {
+        const existingProduct = await prisma.product.findUnique({
+          where: { id: productid },
+          select: { image: true },
+        });
+        if (!existingProduct) {
+          return null;
+        }
+
+        const product = await prisma.product.delete({
+          where: { id: productid },
+        });
+        await cleanupImage(existingProduct.image);
+        return product;
+      }
+    );
+
+    if (!deletedProduct) {
+      return NextResponse.json(
+        { message: "Product not found" },
+        { status: 404 }
+      );
     }
-  });
-  revalidatePath("/products");
-  revalidatePath("/admin/products")
-  return Response.json({
-    success: true,
-    message: "Product deleted successfully",
-    product
-  });
+
+    revalidatePath("/products");
+    revalidatePath("/admin/products");
+    return Response.json({
+      success: true,
+      message: "Product deleted successfully",
+      product: deletedProduct,
+    });
  } catch (error) {
    if (
     error instanceof Error &&

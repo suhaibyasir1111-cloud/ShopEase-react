@@ -3,6 +3,7 @@ import Image from "next/image";
 import prisma from "@/app/lib/prisma";
 import Link from "next/link";
 import AddToCartButton from "@/components/addtocartbutton";
+import Navbar from "@/components/navbar";
 
 export default async function Home() {
   const products = await  prisma.product.findMany({
@@ -26,6 +27,7 @@ export default async function Home() {
 
   return (
     <>
+    <Navbar />
     <main className="max-w-7xl  bg-gray-100 gap-x-4 relative">
       <section className=" flex flex-col items-start gap-4 bg-blue-100 p-8">
         <h1 className="text-5xl font-bold text-blue-600">
@@ -45,19 +47,21 @@ export default async function Home() {
       
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4  gap-6">
         { products.map((item) => {
-          const imageSrc =
-            item.image?.startsWith("https://fakestoreapi.com/")
-              ? item.image
-              : "/placeholder.svg";
+           const imageSrc =
+             item.image?.startsWith("https://fakestoreapi.com/") ||
+             item.image?.startsWith("https://ik.imagekit.io/")
+               ? item.image
+               : "/placeholder.svg";
 
           return (
             <div key={item.id} className=" flex flex-col rounded-xl border border-gray-200 bg-white p-4  shadow-sm  ">
-              <div className="flex items-center justify-center bg-gray-50  h-full w-full object-cover rounded-xl">
+              <div className="relative h-48 w-full rounded-xl bg-gray-50">
               <Image
                 src={imageSrc}
                 alt={item.title}
-                width={200}
-                height={200}
+                fill
+                sizes="(min-width: 1024px) 25vw, (min-width: 768px) 50vw, 100vw"
+                className="object-contain"
               />
               </div>
 

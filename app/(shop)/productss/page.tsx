@@ -27,13 +27,10 @@ export default async function ProductsPage({searchParams}:Props) {
       },
       ...(category && category !== "all"
         ? {category} : {}),
-        price:{
-          
-        }
     },
  
-  orderBy: sort === "price asc" ? { price:"asc"}
-  :sort === "price desc" ? {price : "desc"} : {id:"desc"}
+    orderBy: sort === "asc" ? { price:"asc"}
+    :sort === "desc" ? {price : "desc"} : {id:"desc"}
    });
   return (
     <main className="max-w-7xl mx-auto p-8">

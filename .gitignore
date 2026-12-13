@@ -43,3 +43,5 @@ yarn-error.log*
 .env*
 # Environment variables
 .env*
+/studio-debug.txt
+/studio-output.txt
