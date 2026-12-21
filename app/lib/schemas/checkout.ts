@@ -12,9 +12,25 @@ export const shippingSchema = z.object({
 });
 export  const checkoutSchema = z.object({
 
+    paymentMethod:z.enum(["COD", "MOCK_CARD"]),
+    idempotencyKey:z.string().trim().min(8).max(100).optional(),
+
     items:z.array(z.object({
         productId:z.number().min(1),
         quantity:z.number().int() .positive()
-    })).min(1),
+    })).min(1).superRefine((items, ctx) => {
+        const seenProductIds = new Set<number>();
+
+        items.forEach((item, index) => {
+            if (seenProductIds.has(item.productId)) {
+                ctx.addIssue({
+                    code: "custom",
+                    path: [index, "productId"],
+                    message: "Each product can only appear once in checkout.",
+                });
+            }
+            seenProductIds.add(item.productId);
+        });
+    }),
     shipping:shippingSchema,
 })

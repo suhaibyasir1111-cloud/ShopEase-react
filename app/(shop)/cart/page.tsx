@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { shippingSchema } from "@/app/lib/schemas/checkout";
@@ -10,8 +10,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCart } from "@/contexts/cartcontext";
 import { ShoppingBag, ArrowRight } from "lucide-react";
+import {
+  sha256Digest,
+  canonicalIntentFingerprint,
+} from "./intent.ts";
+import { shouldAdvanceCheckout } from "@/app/lib/checkout-response";
 
- export default function CartPage() {
+export default function CartPage() {
   const {
     cart,
     removeFromCart,
@@ -25,6 +30,7 @@ const {
   register,
   handleSubmit,
   formState: { errors },
+  watch,
 } = useForm<ShippingFormValues>({
   resolver: zodResolver(shippingSchema),
   defaultValues: {
@@ -38,7 +44,101 @@ const {
 
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
+  const [failedOrderId, setFailedOrderId] = useState<number | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<"COD" | "MOCK_CARD">("COD");
+  // A checkout-session nonce persists across page refreshes for the same
+  // purchase intent (stored in sessionStorage, never raw PII) and is cleared
+  // only after a successful checkout. Combining the nonce with the payload
+  // fingerprint yields a key that: (a) survives refresh for the same intent,
+  // (b) changes for a new purchase even with identical cart/shipping, and
+  // (c) never leaks raw shipping details to browser storage.
+  const [checkoutNonce, setCheckoutNonce] = useState<string | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState<string | null>(null);
+  const intentRef = useRef<{
+    cart: { productId: number; quantity: number }[];
+    paymentMethod: string;
+    shipping: ShippingFormValues;
+  } | null>(null);
   const router = useRouter();
+
+  const shipping = watch();
+
+  // Initialize the checkout-session nonce from sessionStorage or generate one.
+  useEffect(() => {
+    let stored: string | null = null;
+    try {
+      stored = sessionStorage.getItem("shopEase:checkoutNonce");
+    } catch {
+      // sessionStorage may be unavailable in some environments.
+    }
+    if (!stored) {
+      stored = crypto.randomUUID();
+      try {
+        sessionStorage.setItem("shopEase:checkoutNonce", stored);
+      } catch {
+        // Ignore storage failures; fall back to in-memory only.
+      }
+    }
+    setCheckoutNonce(stored);
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      // Cannot compute a key without a nonce or a non-empty cart.
+      if (!checkoutNonce || cart.length === 0) {
+        if (!cancelled) {
+          setIdempotencyKey(null);
+          intentRef.current = null;
+        }
+        return;
+      }
+
+      const intent = {
+        cart: [...cart].sort((a, b) => a.id - b.id).map((item) => ({
+          productId: item.id,
+          quantity: item.quantity,
+        })),
+        paymentMethod,
+        shipping,
+      };
+
+      const previous = intentRef.current;
+      const unchanged =
+        previous !== null &&
+        previous.paymentMethod === intent.paymentMethod &&
+        previous.cart.length === intent.cart.length &&
+        previous.cart.every(
+          (c, i) =>
+            c.productId === intent.cart[i].productId &&
+            c.quantity === intent.cart[i].quantity
+        ) &&
+        previous.shipping.name === intent.shipping.name &&
+        previous.shipping.phone === intent.shipping.phone &&
+        previous.shipping.address === intent.shipping.address &&
+        previous.shipping.city === intent.shipping.city &&
+        previous.shipping.postalCode === intent.shipping.postalCode;
+
+      if (unchanged) {
+        return;
+      }
+
+      intentRef.current = intent;
+      const fingerprint = canonicalIntentFingerprint(
+        cart.map((item) => ({ productId: item.id, quantity: item.quantity })),
+        paymentMethod,
+        shipping
+      );
+      const digest = await sha256Digest(`${checkoutNonce}:${fingerprint}`);
+      if (!cancelled) {
+        setIdempotencyKey(digest);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [checkoutNonce, cart, paymentMethod, shipping]);
 
   const total = cart.reduce(
     (sum, item) => sum + item.price * item.quantity,
@@ -47,6 +147,11 @@ const {
   const handleCheckout = async (shipping:ShippingFormValues) => {
     if (cart.length === 0)
        return;
+    // Never submit with an incomplete or missing idempotency key.
+    if (!idempotencyKey) {
+      setMessage("Checkout key not ready. Please wait and try again.");
+      return;
+    }
     setLoading(true);
     setMessage("");
     try {
@@ -60,28 +165,95 @@ const {
             productId: item.id,
             quantity: item.quantity,
           })),
-        shipping,
-      }),
+          shipping,
+          paymentMethod,
+          idempotencyKey,
+        }),
       });
+      const result = await response.json();
       if (response.status === 401) {
         router.push("/login?returnTo=%2Fcart");
         return;
       }
-      const result = await response.json();
-      if (!response.ok) {
-        setMessage(result.error || "Checkout failed");
+      if (shouldAdvanceCheckout(response.status, result.paymentStatus)) {
+        // Successful checkout (PAID, or preserved PENDING/UNKNOWN/COD): clear
+        // the completed intent so a future purchase with identical details
+        // receives a fresh idempotency key.
+        try {
+          sessionStorage.removeItem("shopEase:checkoutNonce");
+        } catch {
+          // Ignore storage failures.
+        }
+        setCheckoutNonce(null);
+        setIdempotencyKey(null);
+        intentRef.current = null;
+        setFailedOrderId(null);
+        clearCart();
+        router.push(`/order-sucess/${result.order.id}`);
         return;
       }
-      const orderId = result.order.id;
-      clearCart();
-      router.push(`/order-sucess/${orderId}`);
+      // Definitive payment failure: keep the cart/nonce and surface the order
+      // so the client can retry/recover. Never navigate as if payment succeeded.
+      if (result.paymentStatus === "FAILED" && result.order) {
+        setFailedOrderId(result.order.id);
+        setMessage(
+          `Payment failed for order #${result.order.id}. ${
+            result.message || "The order was saved so you can retry payment."
+          }`
+        );
+        return;
+      }
+      setMessage(result.error || "Checkout failed");
     } catch (error) {
       console.error(error);
       setMessage("Something went wrong. Please try again.");
     } finally {
       setLoading(false);
     }
-  }
+  };
+
+  const retryPayment = async (orderId: number) => {
+    setRetrying(true);
+    setMessage("");
+    try {
+      const response = await fetch(`/api/orders/${orderId}/payment/retry`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ idempotencyKey: crypto.randomUUID() }),
+      });
+      const data = await response.json();
+      if (response.ok && data.paymentStatus === "PAID") {
+        try {
+          sessionStorage.removeItem("shopEase:checkoutNonce");
+        } catch {
+          // Ignore storage failures.
+        }
+        setCheckoutNonce(null);
+        setIdempotencyKey(null);
+        intentRef.current = null;
+        setFailedOrderId(null);
+        clearCart();
+        router.push(`/order-sucess/${orderId}`);
+        return;
+      }
+      if (response.ok) {
+        setMessage(
+          data.message ||
+            "Payment is still processing or was declined. You can try again."
+        );
+      } else {
+        setMessage(data.error || "Retry failed");
+      }
+    } catch (error) {
+      console.error(error);
+      setMessage("Something went wrong. Please try again.");
+    } finally {
+      setRetrying(false);
+    }
+  };
+
    return (
     <main className="w-full min-w-0 max-w-6xl mx-auto bg-gray-100 p-4 min-h-screen sm:p-6 md:p-8">
       <h1 className="text-3xl font-bold mb-8 sm:text-4xl">
@@ -257,11 +429,48 @@ const {
       className="w-full border rounded-lg p-3"
     />
 
-    {errors.postalCode && (
-      <p className="text-red-600 text-sm mt-1">
-        {errors.postalCode.message}
-      </p>
-    )}
+  {errors.postalCode && (
+    <p className="text-red-600 text-sm mt-1">
+      {errors.postalCode.message}
+    </p>
+  )}
+</div>
+
+  {/* Payment Method */}
+  <div>
+    <label className="block mb-2 font-medium">
+      Payment Method
+    </label>
+
+    <div className="flex items-center gap-2">
+      <input
+        id="payment-cod"
+        type="radio"
+        name="paymentMethod"
+        value="COD"
+        checked={paymentMethod === "COD"}
+        onChange={() => setPaymentMethod("COD")}
+        className="rounded border-gray-300"
+      />
+      <label htmlFor="payment-cod" className="cursor-pointer">
+        Cash on Delivery (pay on delivery)
+      </label>
+    </div>
+
+    <div className="flex items-center gap-2 mt-2">
+      <input
+        id="payment-mock-card"
+        type="radio"
+        name="paymentMethod"
+        value="MOCK_CARD"
+        checked={paymentMethod === "MOCK_CARD"}
+        onChange={() => setPaymentMethod("MOCK_CARD")}
+        className="rounded border-gray-300"
+      />
+      <label htmlFor="payment-mock-card" className="cursor-pointer">
+        Mock Card (simulated card payment)
+      </label>
+    </div>
   </div>
 
   {/* Total and Submit */}
@@ -272,10 +481,10 @@ const {
 
     <button
       type="submit"
-      disabled={loading || cart.length === 0}
+      disabled={loading || cart.length === 0 || !idempotencyKey}
       className="mt-5 bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 disabled:opacity-50"
     >
-      {loading ? "Placing Order..." : "Place Order"}
+      {!idempotencyKey ? "Preparing checkout..." : loading ? "Placing Order..." : "Place Order"}
     </button>
 
     {message && (
@@ -283,6 +492,22 @@ const {
     )}
   </div>
 </form>
+            {failedOrderId !== null && (
+              <div className="mt-4 flex flex-col items-start gap-2">
+                <button
+                  type="button"
+                  onClick={() => retryPayment(failedOrderId)}
+                  disabled={retrying}
+                  className="bg-red-600 text-white px-5 py-2.5 rounded-lg hover:bg-red-700 disabled:opacity-50"
+                >
+                  {retrying ? "Retrying..." : "Retry payment"}
+                </button>
+                <p className="text-xs text-gray-500">
+                  Your order and payment attempt were saved. Retry reuses the
+                  same order.
+                </p>
+              </div>
+            )}
             {message && (
               <p className="mt-3 text-red-600">
                 {message}

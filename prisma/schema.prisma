@@ -8,11 +8,38 @@ datasource db {
 }
 
 model User {
-  id       Int    @id @default(autoincrement())
-  email    String @unique
-  password String
-  orders   Order[]
-  role     String  @default("USER")
+  id           Int           @id @default(autoincrement())
+  email        String        @unique
+  password     String
+  orders       Order[]
+  chatSessions ChatSession[]
+  role         String        @default("USER")
+}
+
+enum PaymentMethod {
+  COD
+  MOCK_CARD
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  CANCELLED
+  REFUNDED
+}
+
+enum PaymentAttemptStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
+  EXPIRED
+}
+
+enum StockReservationStatus {
+  ACTIVE
+  CONSUMED
+  RELEASED
 }
 
 model Product {
@@ -25,6 +52,7 @@ model Product {
   stock       Int      @default(0)
   createdAt   DateTime @default(now())
   orderItems  OrderItem[]
+  stockReservations StockReservation[]
   externalId Int? @unique
 }
 model Order {
@@ -40,6 +68,57 @@ model Order {
   shippingPostalCode String?
   user  User        @relation(fields: [userId], references: [id])
   items OrderItem[]
+  payment Payment?
+  stockReservations StockReservation[]
+}
+
+model Payment {
+  id           Int           @id @default(autoincrement())
+  orderId      Int           @unique
+  method       PaymentMethod
+  status       PaymentStatus @default(PENDING)
+  amount       Float
+  checkoutKey  String?       @unique
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  order        Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  attempts     PaymentAttempt[]
+
+  @@index([status])
+}
+
+model PaymentAttempt {
+  id             Int                  @id @default(autoincrement())
+  paymentId      Int
+  attemptNumber  Int
+  status         PaymentAttemptStatus @default(PENDING)
+  idempotencyKey String               @unique
+  provider       String
+  failureReason  String?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  completedAt    DateTime?
+  payment        Payment              @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@unique([paymentId, attemptNumber])
+  @@index([paymentId, status, createdAt])
+}
+
+model StockReservation {
+  id        Int                    @id @default(autoincrement())
+  orderId   Int
+  productId Int
+  quantity  Int
+  status    StockReservationStatus @default(ACTIVE)
+  expiresAt DateTime
+  createdAt DateTime               @default(now())
+  updatedAt DateTime               @updatedAt
+  order     Order                  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product   Product                @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, productId])
+  @@index([status, expiresAt])
+  @@index([productId, status])
 }
 
 model OrderItem {
@@ -50,4 +129,40 @@ model OrderItem {
   price     Float
   order   Order   @relation(fields: [orderId], references: [id])
   product Product @relation(fields: [productId], references: [id])
+}
+
+model ChatSession {
+  id                      Int          @id @default(autoincrement())
+  userId                  Int
+  title                   String?
+  summary                 String?
+  summaryThroughMessageId Int?
+  createdAt               DateTime     @default(now())
+  updatedAt               DateTime     @updatedAt
+  user                    User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages                ChatMessage[]
+
+  @@index([userId, updatedAt])
+  @@index([userId, createdAt])
+}
+
+model ChatMessage {
+  id                 Int         @id @default(autoincrement())
+  sessionId          Int
+  role               String
+  content            String
+  requestKey         String?
+  generationStatus   String      @default("COMPLETED")
+  generationStartedAt DateTime?
+  generationToken    String?     @unique
+  replyToMessageId   Int?        @unique
+  createdAt          DateTime    @default(now())
+  session            ChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  replyToMessage     ChatMessage? @relation("ChatMessageReply", fields: [replyToMessageId], references: [id], onDelete: Cascade)
+  assistantReply     ChatMessage? @relation("ChatMessageReply")
+
+  @@unique([sessionId, requestKey])
+  @@index([sessionId, createdAt])
+  @@index([sessionId, id])
+  @@index([sessionId, role, createdAt])
 }

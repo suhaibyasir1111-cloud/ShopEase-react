@@ -18,7 +18,7 @@ const imageSrc =
     ? product.image
     : "/placeholder.svg";
   return (
-    <div className="border rounded-lg p-4 shadow hover:shadow-lg transition">
+    <div className="product-card border rounded-xl p-4 shadow-sm bg-white">
 
       <Image
         src={imageSrc}
@@ -28,12 +28,12 @@ const imageSrc =
         className="mx-auto h-48 w-auto max-w-full object-contain"
       />
 
-      <h2 className="font-bold mt-4 line-clamp-2">
+      <h2 className="font-bold mt-4 line-clamp-2 text-gray-900">
         {product.title}
       </h2>
 
       <p className="text-blue-600 font-bold mt-2">
-        {product.price}
+        Rs. {product.price.toLocaleString()}
       </p>
 
       <AddToCartButton product={product}/>

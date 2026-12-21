@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
-import { checkoutSchema } from "@/app/lib/schemas/checkout";
-import { checkout, CheckoutError } from "@/app/lib/checkout";
 import auth from "@/app/lib/auth";
+import { handleCheckoutRequest } from "@/app/lib/checkout-handler";
 
 export async function POST(request: Request) {
   try {
@@ -23,26 +22,12 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = checkoutSchema.safeParse(body);
-    if (!result.success) {
-      return NextResponse.json(
-        { error: "Invalid checkout data" },
-        { status: 400 }
-      );
+    const response = await handleCheckoutRequest(user.id, body);
+    if (response.status >= 500) {
+      console.error("Checkout failed");
     }
-
-    const { items, shipping } = result.data;
-    const order = await checkout(user.id, items, shipping);
-
-    return NextResponse.json(
-      { message: "Checkout successful", order },
-      { status: 201 }
-    );
+    return NextResponse.json(response.body, { status: response.status });
   } catch (error) {
-    if (error instanceof CheckoutError) {
-      return NextResponse.json({ error: error.message }, { status: 409 });
-    }
-
     console.error("Checkout failed");
     return NextResponse.json(
       { error: "Internal server error" },

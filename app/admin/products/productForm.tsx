@@ -1,8 +1,9 @@
 "use client";
-import { useEffect, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { createProductSchema } from "@/app/lib/schemas/product";
+import { aiProductSchema } from "@/app/lib/ai/schemas/product";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 
@@ -54,7 +55,6 @@ function isApiValidationIssue(value: unknown): value is ApiValidationIssue {
     typeof value.message === "string"
   );
 }
-
 function isApiResponse(value: unknown): value is ApiResponse {
   return (
     typeof value === "object" &&
@@ -125,6 +125,11 @@ export default function ProductForm({ product }: Props) {
   const [phase, setPhase] = useState<SubmitPhase>("idle");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [productIdea, setProductIdea] = useState("");
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generationError, setGenerationError] = useState("");
+  const [generationMessage, setGenerationMessage] = useState("");
+  const generationInProgress = useRef(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploadedImage, setUploadedImage] =
     useState<PendingUploadedImage | null>(null);
@@ -133,6 +138,7 @@ export default function ProductForm({ product }: Props) {
     register,
     handleSubmit,
     clearErrors,
+    getValues,
     setError: setFieldError,
     setValue,
     formState: { errors, isSubmitting },
@@ -147,6 +153,114 @@ export default function ProductForm({ product }: Props) {
       image: product?.image ?? "",
     },
   });
+
+  const onGenerateWithAI = async () => {
+    if (generationInProgress.current || isBusy) {
+      return;
+    }
+
+    const idea = productIdea.trim();
+    if (!idea || idea.length > 500) {
+      setGenerationMessage("");
+      setGenerationError("Enter a product idea of up to 500 characters.");
+      return;
+    }
+
+    const currentDetails = getValues(["title", "description", "category"]);
+    if (
+      currentDetails.some((value) => value.trim()) &&
+      !window.confirm(
+        "Generate new details and replace the current title, description, and category?"
+      )
+    ) {
+      return;
+    }
+
+    generationInProgress.current = true;
+    setIsGenerating(true);
+    setGenerationError("");
+    setGenerationMessage("");
+
+    try {
+      const response = await fetch("/api/ai/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idea }),
+      });
+
+      let result: unknown;
+      try {
+        result = await response.json();
+      } catch {
+        result = null;
+      }
+
+      if (response.status === 401) {
+        setGenerationError("Please sign in as an administrator to use AI generation.");
+        return;
+      }
+      if (response.status === 403) {
+        setGenerationError("Only administrators can generate product details.");
+        return;
+      }
+      if (response.status === 400) {
+        setGenerationError("Enter a valid product idea of up to 500 characters.");
+        return;
+      }
+      if (response.status === 500) {
+        setGenerationError("Unable to verify authorization. Please try again.");
+        return;
+      }
+      if (!response.ok) {
+        const requestId = response.headers.get("x-request-id");
+        setGenerationError(
+          `Product details could not be generated. Please try again.${
+            requestId ? ` Reference: ${requestId}` : ""
+          }`
+        );
+        return;
+      }
+
+      if (typeof result !== "object" || result === null || !("product" in result)) {
+        setGenerationError(
+          "The AI service returned an invalid response. Please try again."
+        );
+        return;
+      }
+
+      const validatedProduct = aiProductSchema.safeParse(result.product);
+      if (!validatedProduct.success) {
+        setGenerationError(
+          "The AI service returned invalid product details. Please try again."
+        );
+        return;
+      }
+
+      setValue("title", validatedProduct.data.title, {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
+      setValue("description", validatedProduct.data.description, {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
+      setValue("category", validatedProduct.data.category, {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
+      clearErrors(["title", "description", "category"]);
+      setGenerationMessage(
+        "Details generated. Review and edit them before saving."
+      );
+    } catch {
+      setGenerationError(
+        "Unable to reach the AI service. Check your connection and try again."
+      );
+    } finally {
+      generationInProgress.current = false;
+      setIsGenerating(false);
+    }
+  };
 
   useEffect(() => {
     if (previewUrl?.startsWith("blob:")) {
@@ -354,7 +468,46 @@ export default function ProductForm({ product }: Props) {
   return (
     <div>
       <form onSubmit={handleSubmit(onSubmit)}>
-        <fieldset disabled={isBusy}>
+        {!product && (
+          <section aria-labelledby="ai-product-generator-heading">
+            <h2 id="ai-product-generator-heading">Generate product details with AI</h2>
+            <label>
+              Product idea
+              <textarea
+                value={productIdea}
+                onChange={(event) => {
+                  setProductIdea(event.target.value);
+                  setGenerationError("");
+                  setGenerationMessage("");
+                }}
+                maxLength={500}
+                disabled={isBusy || isGenerating}
+                placeholder="Describe the product you want to add"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={onGenerateWithAI}
+              disabled={isBusy || isGenerating || !productIdea.trim()}
+            >
+              {isGenerating ? "Generating..." : "Generate with AI"}
+            </button>
+            {isGenerating && (
+              <p role="status">Generating product details...</p>
+            )}
+            {generationMessage && (
+              <p className="text-green-600" role="status">
+                {generationMessage}
+              </p>
+            )}
+            {generationError && (
+              <p className="text-red-500" role="alert">
+                {generationError}
+              </p>
+            )}
+          </section>
+        )}
+        <fieldset disabled={isBusy || isGenerating}>
           <input type="hidden" {...imageField} />
           <label>
             Product name

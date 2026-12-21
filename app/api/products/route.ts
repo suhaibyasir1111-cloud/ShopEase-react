@@ -11,7 +11,7 @@ export async function GET() {
   } catch (error) {
     console.error("GET /api/products error:", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : String(error) },
+      { error: "Unable to load products" },
       { status: 500 }
     );
   }

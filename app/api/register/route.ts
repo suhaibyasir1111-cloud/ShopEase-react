@@ -2,8 +2,28 @@ import { NextResponse } from "next/server";
 import prisma from "@/app/lib/prisma";
 import bcrypt from "bcryptjs";
 import { registerSchema } from "@/app/lib/schemas/login";
+import { checkRateLimit } from "@/app/lib/rate-limit";
+
+const REGISTER_RATE_LIMIT = { limit: 5, windowMs: 15 * 60 * 1000 };
+
+function clientIdentifier(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  const ip = forwarded ? forwarded.split(",")[0].trim() : "";
+  return ip || "anonymous";
+}
 
 export async function POST(request: Request) {
+  const rateLimit = checkRateLimit(clientIdentifier(request), REGISTER_RATE_LIMIT);
+  if (!rateLimit.allowed) {
+    return NextResponse.json(
+      { error: "Too many registration attempts. Please try again later." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(rateLimit.retryAfterSeconds) },
+      }
+    );
+  }
+
   let body: unknown;
   try {
     body = await request.json();

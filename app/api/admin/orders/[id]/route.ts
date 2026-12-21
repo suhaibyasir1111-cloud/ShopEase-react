@@ -79,8 +79,8 @@ export async function PATCH(
       data: { status },
     });
 
-    revalidatePath("/admin/order");
-    revalidatePath(`/admin/order/${orderId}`);
+    revalidatePath("/admin/orders");
+    revalidatePath(`/admin/orders/${orderId}`);
     revalidatePath("/orders");
 
     return NextResponse.json({
