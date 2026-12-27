@@ -8,7 +8,8 @@ ShopEase is a full-stack e-commerce web application built with Next.js, React, T
 - User registration and login
 - Secure password hashing
 - Product listing and product details
-- Shopping cart management
+- Shopping cart and checkout
+- order history and detail
 - Checkout and order placement
 - Order history and order details
 - User profile API
@@ -17,7 +18,9 @@ ShopEase is a full-stack e-commerce web application built with Next.js, React, T
 - Admin dashboard with overview and charts
 - Create, update, and delete products
 - View and manage customer orders
-- Product and order management APIs
+- Inventory management
+- AI-powered product content generation
+- Persistent AI chat conversations.
 
 ### Backend Features
 - REST API routes using Next.js
@@ -25,8 +28,21 @@ ShopEase is a full-stack e-commerce web application built with Next.js, React, T
 - Prisma ORM
 - JWT-based authentication
 - Input validation using Zod
-- Form handling with React Hook Form
-
+- Payment workflows with COD and simulated card payments
+- Payment attempt tracking and retry handling.
+- Idempotency protection against duplicate requests
+- Stock reservations and database transactions.
+  ### AI integration
+- Gemini API integration.
+- Structured AI outputs with Zod validation.
+- AI product content generation.
+- Database-backed conversation memory.
+  ### Deployment
+- Neon PostgreSQL.
+- Vercel deployment.
+- ImageKit image management.
+- Git and GitHub.
+  
 ## Tech Stack
 
 | Technology | Purpose |
