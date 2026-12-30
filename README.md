@@ -1,6 +1,7 @@
 # ShopEase – E-Commerce Web Application
 
 ShopEase is a full-stack e-commerce web application built with Next.js, React, TypeScript, and PostgreSQL. It provides a shopping experience for customers and a dedicated admin dashboard for managing products and orders.
+## live demo:shop-ease-nine-cyan.vercel.app
 
 ## Features
 
